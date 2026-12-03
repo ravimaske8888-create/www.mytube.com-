@@ -2,7 +2,11 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Heart, MessageSquare, Share2, Volume2, VolumeX, Send, X, Play, Pause, Eye } from 'lucide-react';
 import { VideoItem, CommentItem } from '../types';
 import { toggleVideoLike, formatViews } from '../utils/videoRules';
-import { getReliableCloudBackup } from '../utils/persistentVideoStorage';
+import {
+  getReliableCloudBackup,
+  resolveVideoPlaybackUrl,
+  isSameResolvedUrl,
+} from '../utils/persistentVideoStorage';
 import { ShareModal } from './ShareModal';
 import { VideoOptionsMenu } from './VideoOptionsMenu';
 
@@ -260,10 +264,20 @@ export const ShortsScreen: React.FC<ShortsScreenProps> = ({
                 autoPlay={isActive}
                 preload="metadata"
                 className="w-full h-full object-cover pointer-events-none"
-                onError={(e) => {
+                onError={async (e) => {
                   const target = e.currentTarget;
+                  if (!target.dataset.recoveredFromVault) {
+                    target.dataset.recoveredFromVault = '1';
+                    const recovered = await resolveVideoPlaybackUrl(short, { forceRefresh: true });
+                    if (recovered && !isSameResolvedUrl(target.src, recovered)) {
+                      target.src = recovered;
+                      target.load();
+                      if (isActive) target.play().catch(() => {});
+                      return;
+                    }
+                  }
                   const fallback = short.backupVideoUrl || getReliableCloudBackup('short', short.createdAt);
-                  if (target.src !== fallback) {
+                  if (!isSameResolvedUrl(target.src, fallback)) {
                     target.src = fallback;
                     target.load();
                     if (isActive) target.play().catch(() => {});

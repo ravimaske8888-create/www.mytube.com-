@@ -147,7 +147,17 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   className="flex gap-3 p-3 rounded-xl bg-white dark:bg-neutral-900 border border-gray-100 dark:border-neutral-800 cursor-pointer hover:shadow-sm transition-all"
                 >
                   <div className="w-32 aspect-video rounded-lg overflow-hidden bg-gradient-to-tr from-pink-100 via-purple-50 to-cyan-100 flex items-center justify-center flex-shrink-0 relative">
-                    <span className="text-xs font-bold text-pink-600">mytube</span>
+                    {video.videoUrl ? (
+                      <video
+                        src={video.videoUrl}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-cover pointer-events-none"
+                      />
+                    ) : (
+                      <span className="text-xs font-bold text-pink-600">mytube</span>
+                    )}
                     {video.duration && (
                       <span className="absolute bottom-1 right-1 text-[9px] bg-black/80 text-white px-1 rounded">
                         {video.duration}

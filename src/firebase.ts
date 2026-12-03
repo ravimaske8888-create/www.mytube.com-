@@ -436,9 +436,13 @@ export async function saveUserUploadToFirestore(uid: string, video: VideoItem): 
   const safeId = video.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
   const path = `users/${uid}/uploads/${safeId}`;
   try {
-    const safeUrl = video.videoUrl.startsWith('blob:')
-      ? clampStr(video.backupVideoUrl || '/videos/video1.mp4', 2048)
-      : clampStr(video.videoUrl, 2048);
+    const defaultFallback = video.type === 'short' ? '/videos/short1.mp4' : '/videos/video1.mp4';
+    const rawUrl = video.videoUrl || '';
+    const safeUrl = rawUrl.startsWith('blob:')
+      ? clampStr(video.backupVideoUrl || defaultFallback, 2048) || defaultFallback
+      : clampStr(rawUrl, 2048) || defaultFallback;
+    const rawHandle = clampStr(video.channelHandle, 64);
+    const safeHandle = rawHandle.length >= 2 ? rawHandle : '@channel';
 
     await setDoc(doc(db, 'users', uid, 'uploads', safeId), {
       id: safeId,
@@ -446,11 +450,11 @@ export async function saveUserUploadToFirestore(uid: string, video: VideoItem): 
       title: clampStr(video.title, 200) || 'New Video',
       description: clampStr(video.description, 2000),
       channelName: clampStr(video.channelName, 120) || 'My Channel',
-      channelHandle: clampStr(video.channelHandle, 64) || '@channel',
+      channelHandle: safeHandle,
       views: Math.max(0, Number(video.views) || 0),
       duration: clampStr(video.duration || '1:00', 32),
       videoUrl: safeUrl,
-      backupVideoUrl: clampStr(video.backupVideoUrl || '', 2048),
+      backupVideoUrl: clampStr(video.backupVideoUrl || defaultFallback, 2048),
       thumbnailUrl: clampStr(video.thumbnailUrl || '', 2048),
       type: video.type === 'short' ? 'short' : 'video',
       likes: Math.max(0, Number(video.likes) || 0),
@@ -470,11 +474,14 @@ export async function updateUserUploadInFirestore(uid: string, video: VideoItem)
   const safeId = video.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
   const path = `users/${uid}/uploads/${safeId}`;
   try {
+    const rawHandle = clampStr(video.channelHandle, 64);
+    const safeHandle = rawHandle.length >= 2 ? rawHandle : '@channel';
+
     await updateDoc(doc(db, 'users', uid, 'uploads', safeId), {
       title: clampStr(video.title, 200) || 'Untitled',
       description: clampStr(video.description, 2000),
       channelName: clampStr(video.channelName, 120) || 'My Channel',
-      channelHandle: clampStr(video.channelHandle, 64) || '@channel',
+      channelHandle: safeHandle,
       views: Math.max(0, Number(video.views) || 0),
       likes: Math.max(0, Number(video.likes) || 0),
       dislikes: Math.max(0, Number(video.dislikes) || 0),
@@ -483,6 +490,11 @@ export async function updateUserUploadInFirestore(uid: string, video: VideoItem)
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('No document to update') || msg.includes('not-found')) {
+      await saveUserUploadToFirestore(uid, video);
+      return;
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }

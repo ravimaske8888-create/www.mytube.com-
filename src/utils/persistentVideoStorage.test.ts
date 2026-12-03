@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert';
 import {
   isEphemeralBlobUrl,
+  isSameResolvedUrl,
   getReliableCloudBackup,
   PERMANENT_CLOUD_SAMPLES,
   rehydrateVideoList,
+  resolveVideoPlaybackUrl,
 } from './persistentVideoStorage';
 import { VideoItem } from '../types';
 
@@ -16,6 +18,12 @@ test('isEphemeralBlobUrl correctly detects temporary blob URLs', () => {
   assert.strictEqual(isEphemeralBlobUrl('http://example.com/video.mp4'), false);
   assert.strictEqual(isEphemeralBlobUrl(''), false);
   assert.strictEqual(isEphemeralBlobUrl(undefined), false);
+});
+
+test('isSameResolvedUrl detects identical relative/exact URLs safely', () => {
+  assert.strictEqual(isSameResolvedUrl('/videos/short1.mp4', '/videos/short1.mp4'), true);
+  assert.strictEqual(isSameResolvedUrl('/videos/short1.mp4', '/videos/short2.mp4'), false);
+  assert.strictEqual(isSameResolvedUrl(undefined, '/videos/short1.mp4'), false);
 });
 
 test('getReliableCloudBackup returns stable, locally served MP4 URLs for videos and shorts', () => {
@@ -58,4 +66,26 @@ test('rehydrateVideoList migrates legacy 403 commondatastorage URLs and attaches
   assert.ok(rehydrated[0].videoUrl.startsWith('/videos/'));
   assert.ok(rehydrated[0].backupVideoUrl);
   assert.ok(rehydrated[0].backupVideoUrl.startsWith('/videos/'));
+});
+
+test('resolveVideoPlaybackUrl keeps valid permanent short URL and never drops to empty', async () => {
+  const shortItem: VideoItem = {
+    id: 'user_vid_99999',
+    title: 'My Short',
+    description: '',
+    channelName: 'Creator',
+    channelHandle: '@creator',
+    views: 1,
+    timestamp: 'Just now',
+    videoUrl: '/videos/short1.mp4',
+    backupVideoUrl: '/videos/short1.mp4',
+    type: 'short',
+    likes: 1,
+    dislikes: 0,
+    comments: [],
+    createdAt: 2000,
+  };
+
+  const resolved = await resolveVideoPlaybackUrl(shortItem);
+  assert.strictEqual(resolved, '/videos/short1.mp4');
 });

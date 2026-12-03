@@ -2,7 +2,11 @@ import React, { useState, useRef, useEffect } from 'react';
 import { X, ThumbsUp, ThumbsDown, Share2, Download, Bookmark, Send, Heart, CloudCheck, Check } from 'lucide-react';
 import { VideoItem, CommentItem, UserProfile } from '../types';
 import { formatViews, toggleVideoLike } from '../utils/videoRules';
-import { resolveVideoPlaybackUrl, getReliableCloudBackup } from '../utils/persistentVideoStorage';
+import {
+  resolveVideoPlaybackUrl,
+  getReliableCloudBackup,
+  isSameResolvedUrl,
+} from '../utils/persistentVideoStorage';
 import { ShareModal } from './ShareModal';
 import { VideoOptionsMenu } from './VideoOptionsMenu';
 
@@ -48,6 +52,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   // Ensures videos NEVER fail on day 2 when ephemeral browser blob URLs expire
   useEffect(() => {
     let isMounted = true;
+    setFallbackApplied(false);
+    setIsSaved(video.isSaved || false);
     resolveVideoPlaybackUrl(video).then((resolved) => {
       if (isMounted && resolved) {
         setPlaybackUrl(resolved);
@@ -56,7 +62,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [video.id, video.videoUrl]);
+  }, [video.id, video.videoUrl, video.isSaved]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -70,17 +76,17 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     }
   }, [video.id, playbackUrl, onIncrementView]);
 
-  const handleVideoError = () => {
+  const handleVideoError = async () => {
+    const recovered = await resolveVideoPlaybackUrl(video, { forceRefresh: true });
+    if (recovered && !isSameResolvedUrl(playbackUrl, recovered)) {
+      setPlaybackUrl(recovered);
+      return;
+    }
     console.warn('Video failed to play with URL, switching to permanent cloud backup');
     const backup = video.backupVideoUrl || getReliableCloudBackup(video.type, video.createdAt);
-    if (playbackUrl !== backup) {
+    if (!isSameResolvedUrl(playbackUrl, backup)) {
       setPlaybackUrl(backup);
       setFallbackApplied(true);
-      onUpdateVideo({
-        ...video,
-        videoUrl: backup,
-        backupVideoUrl: backup,
-      });
     }
   };
 
@@ -141,9 +147,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex flex-col md:flex-row items-center justify-center p-0 md:p-4 overflow-y-auto">
       {/* Modal Container */}
-      <div className="relative w-full max-w-4xl bg-white dark:bg-neutral-900 md:rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-screen md:max-h-[92vh]">
+      <div className="relative w-full max-w-4xl bg-white dark:bg-neutral-900 md:rounded-2xl overflow-hidden shadow-2xl flex flex-col h-full md:h-auto max-h-screen md:max-h-[92vh]">
         {/* Top bar with Title, 3-Dot Options & Close */}
-        <div className="flex items-center justify-between px-4 py-2 bg-neutral-950 text-white border-b border-neutral-800">
+        <div className="shrink-0 flex items-center justify-between px-4 py-2 bg-neutral-950 text-white border-b border-neutral-800">
           <div className="flex items-center gap-2 min-w-0 pr-2">
             <span className="text-xs font-semibold text-gray-200 truncate max-w-sm">
               {video.title}
@@ -183,7 +189,13 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
         </div>
 
         {/* Video Player */}
-        <div className="w-full aspect-video bg-black flex items-center justify-center relative">
+        <div
+          className={`w-full shrink-0 bg-black flex items-center justify-center relative overflow-hidden ${
+            video.type === 'short'
+              ? 'h-[45vh] sm:h-[52vh] max-h-[440px]'
+              : 'aspect-video max-h-[45vh] md:max-h-[56vh]'
+          }`}
+        >
           <video
             ref={videoRef}
             src={playbackUrl}
@@ -207,7 +219,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
         </div>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-4">
           {/* Title & Metadata */}
           <div>
             <h2 className="text-lg md:text-xl font-bold text-gray-900 dark:text-white">

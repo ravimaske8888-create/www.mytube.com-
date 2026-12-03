@@ -15,7 +15,11 @@ import {
 } from './utils/storage';
 import { INITIAL_VIDEOS, INITIAL_CHANNELS } from './data/initialVideos';
 import { calculateStorageStats } from './utils/videoRules';
-import { rehydrateVideoList, deleteVideoFromIndexedDB } from './utils/persistentVideoStorage';
+import {
+  rehydrateVideoList,
+  deleteVideoFromIndexedDB,
+  ensurePersistentStorage,
+} from './utils/persistentVideoStorage';
 import {
   isFounderEmail,
   isFounderOwner,
@@ -78,6 +82,14 @@ export default function App() {
 
   const isFounderUnlocked = isFounderFullyUnlocked(user, isFounderPinVerified);
 
+  const userRef = React.useRef<UserProfile | null>(null);
+  userRef.current = user;
+
+  // Request persistent browser storage permission on startup so uploaded videos are never evicted
+  useEffect(() => {
+    ensurePersistentStorage().catch(() => {});
+  }, []);
+
   // Listen to real Firebase Google Auth state changes
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
@@ -132,11 +144,27 @@ export default function App() {
           setHistoryIds(fsHistory.filter((id) => !latestDeleted.has(id)));
         }
         if (fsUploads) {
-          // Merge official demo feed with ONLY this user's own uploads, respecting deleted items
+          // Filter Firestore uploads against user's explicit deletions
+          const activeFsUploads = fsUploads.filter((u) => !latestDeleted.has(u.id));
+          const fsUploadIds = new Set(activeFsUploads.map((u) => u.id));
+
+          // Preserve any local user uploads not yet synced to Firestore (e.g. uploaded while offline)
+          const localOnlyUserUploads = scopedLocalVideos.filter(
+            (v) => v.uploadedBy === uid && !latestDeleted.has(v.id) && !fsUploadIds.has(v.id)
+          );
+
+          // Automatically sync any local-only user uploads up to Firestore
+          for (const pendingVid of localOnlyUserUploads) {
+            saveUserUploadToFirestore(uid, pendingVid).catch((err) => {
+              console.warn('Background upload sync to Firestore failed:', err);
+            });
+          }
+
           const merged = [
-            ...fsUploads,
+            ...localOnlyUserUploads,
+            ...activeFsUploads,
             ...INITIAL_VIDEOS.filter(
-              (iv) => !latestDeleted.has(iv.id) && !fsUploads.some((u) => u.id === iv.id)
+              (iv) => !latestDeleted.has(iv.id) && !fsUploadIds.has(iv.id)
             ),
           ];
           const rehydrated = await rehydrateVideoList(merged);
@@ -147,6 +175,8 @@ export default function App() {
         }
       } catch (err) {
         console.warn('Firestore user isolation sync fallback:', err);
+        const rehydrated = await rehydrateVideoList(scopedLocalVideos).catch(() => scopedLocalVideos);
+        setVideos(rehydrated);
         const isOwner = Boolean(fbUser.emailVerified && isFounderEmail(fbUser.email));
         setUser({
           id: uid,
@@ -168,12 +198,14 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Rehydrate video URLs on initial guest boot
+  // Rehydrate video URLs on initial guest boot without touching signed-in user state
   useEffect(() => {
     const guestDeleted = new Set(loadDeletedVideoIds(null));
     const filteredInitial = INITIAL_VIDEOS.filter((v) => !guestDeleted.has(v.id));
     rehydrateVideoList(filteredInitial).then((rehydrated) => {
-      setVideos((prev) => (prev.length === filteredInitial.length && !user ? rehydrated : prev));
+      if (!userRef.current) {
+        setVideos((prev) => (prev.length === filteredInitial.length ? rehydrated : prev));
+      }
     });
   }, []);
 

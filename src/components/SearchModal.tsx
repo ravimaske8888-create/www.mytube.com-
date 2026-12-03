@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, X, Play, Sparkles } from 'lucide-react';
+import { Search, X, Play } from 'lucide-react';
 import { VideoItem } from '../types';
 import { formatViews } from '../utils/videoRules';
 
@@ -28,13 +28,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       )
     : [];
 
-  const trendingTags = ['#Shorts', '#Tutorial', '#Tech', '#Trending', '#CloudStorage', '#Music'];
-
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-start justify-center p-4 pt-12 md:pt-20">
-      <div className="relative w-full max-w-xl bg-white dark:bg-neutral-900 rounded-3xl p-5 shadow-2xl border border-gray-100 dark:border-neutral-800 animate-in slide-in-from-top-4 duration-200">
+      <div className="relative w-[350px] h-[50px] bg-white dark:bg-neutral-900 rounded-3xl p-5 shadow-2xl border border-gray-100 dark:border-neutral-800 animate-in slide-in-from-top-4 duration-200">
         {/* Search Input Bar */}
-        <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-gray-100 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700">
+        <div className="flex items-center gap-3 w-[300px] h-[13px] pr-[1px] pt-[12px] pb-[11px] -mt-[8px] pl-[6px] rounded-2xl bg-gray-100 dark:bg-neutral-800 border border-gray-200 dark:border-neutral-700">
           <Search className="w-5 h-5 text-gray-500" />
           <input
             type="text"
@@ -61,30 +59,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           )}
         </div>
 
-        {/* Trending tags */}
-        {!query && (
-          <div className="mt-5">
-            <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">
-              Trending Searches
-            </h4>
-            <div className="flex flex-wrap gap-2">
-              {trendingTags.map((tag) => (
-                <button
-                  key={tag}
-                  onClick={() => setQuery(tag.replace('#', ''))}
-                  className="px-3 py-1 text-xs font-medium rounded-full bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-gray-300 hover:bg-pink-50 hover:text-pink-600 transition-colors"
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* Results */}
         {query && (
-          <div className="mt-4 max-h-80 overflow-y-auto space-y-2">
-            <p className="text-xs text-gray-400 px-1">
+          <div className="absolute left-0 right-0 top-[58px] bg-white dark:bg-neutral-900 text-gray-900 dark:text-white rounded-2xl p-3 shadow-2xl border border-gray-100 dark:border-neutral-800 max-h-80 overflow-y-auto space-y-2">
+            <p className="text-xs text-gray-500 dark:text-gray-400 px-1">
               Found {searchResults.length} videos matching "{query}"
             </p>
             {searchResults.map((video) => (
@@ -94,7 +72,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                   onSelectVideo(video);
                   onClose();
                 }}
-                className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-gray-50 dark:hover:bg-neutral-800/80 cursor-pointer transition-colors"
+                className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-neutral-800/80 cursor-pointer transition-colors"
               >
                 <div className="w-20 aspect-video rounded-lg bg-gradient-to-tr from-pink-100 to-cyan-100 flex items-center justify-center flex-shrink-0 text-[10px] font-bold text-pink-600">
                   <Play className="w-4 h-4 text-pink-600" />
@@ -103,15 +81,15 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                   <p className="text-xs font-semibold text-gray-900 dark:text-white truncate">
                     {video.title}
                   </p>
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
                     {video.channelName} • {formatViews(video.views)}
                   </p>
                 </div>
               </div>
             ))}
             {searchResults.length === 0 && (
-              <p className="text-center py-8 text-xs text-gray-400">
-                Koi video nahi mila. Doosra keyword try karein.
+              <p className="text-center py-8 text-xs text-gray-500 dark:text-gray-400">
+                No videos found. Try another keyword.
               </p>
             )}
           </div>

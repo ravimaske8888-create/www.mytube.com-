@@ -1,7 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { Upload, CheckCircle2, Film, Sparkles, Cloud, ArrowRight } from 'lucide-react';
 import { VideoItem, VideoType, UserProfile } from '../types';
-import { saveVideoToIndexedDB, getReliableCloudBackup } from '../utils/persistentVideoStorage';
+import { saveVideoToIndexedDB, getReliableCloudBackup, ensurePersistentStorage } from '../utils/persistentVideoStorage';
+import { formatDuration } from '../utils/videoRules';
 
 interface UploadScreenProps {
   user: UserProfile | null;
@@ -19,12 +20,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [videoType, setVideoType] = useState<VideoType>('video');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>('');
+  const [detectedDuration, setDetectedDuration] = useState<string>('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [tag, setTag] = useState('Trending');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadComplete, setUploadComplete] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const sampleLongVideo = '/videos/video1.mp4';
@@ -34,16 +37,30 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       setSelectedFile(file);
+      setUploadError(null);
       const url = URL.createObjectURL(file);
       setPreviewUrl(url);
       if (!title) {
         setTitle(file.name.replace(/\.[^/.]+$/, ''));
       }
+
+      // Detect actual video duration from metadata
+      const probe = document.createElement('video');
+      probe.preload = 'metadata';
+      probe.src = url;
+      probe.onloadedmetadata = () => {
+        if (Number.isFinite(probe.duration) && probe.duration > 0) {
+          setDetectedDuration(formatDuration(Math.round(probe.duration)));
+        }
+      };
     }
   };
 
   const handleUseSample = () => {
     const isShort = videoType === 'short';
+    setSelectedFile(null);
+    setUploadError(null);
+    setDetectedDuration('0:15');
     setPreviewUrl(isShort ? sampleShortVideo : sampleLongVideo);
     setTitle(isShort ? 'My New Trending Short #mytube' : 'Exploring Next-Gen Video Sharing with Cloud Storage');
     setDescription(
@@ -53,67 +70,69 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     );
   };
 
-  const handlePublish = () => {
+  const handlePublish = async () => {
     if (!user) {
       onOpenSignIn();
       return;
     }
     if (!title.trim() && !previewUrl) return;
 
+    setUploadError(null);
     setIsUploading(true);
-    setUploadProgress(15);
+    setUploadProgress(20);
 
     const newVideoId = `user_vid_${Date.now()}`;
     const backupCloudUrl = getReliableCloudBackup(videoType, Date.now());
 
-    // Save actual video blob to IndexedDB for permanent storage across days
+    // Save actual video blob permanently BEFORE finishing publish
     if (selectedFile) {
-      saveVideoToIndexedDB(newVideoId, selectedFile).catch((err) => {
-        console.warn('Could not save to IndexedDB:', err);
-      });
+      await ensurePersistentStorage();
+      setUploadProgress(45);
+      const savedOk = await saveVideoToIndexedDB(newVideoId, selectedFile);
+      if (!savedOk) {
+        setIsUploading(false);
+        setUploadProgress(0);
+        setUploadError('Could not save video to device storage. Please free up space and try again.');
+        return;
+      }
+      setUploadProgress(80);
+    } else {
+      setUploadProgress(80);
     }
 
-    const interval = setInterval(() => {
-      setUploadProgress((prev) => {
-        if (prev >= 95) {
-          clearInterval(interval);
-          setTimeout(() => {
-            setIsUploading(false);
-            setUploadComplete(true);
+    setTimeout(() => {
+      setUploadProgress(100);
+      setIsUploading(false);
+      setUploadComplete(true);
 
-            const newVideoItem: VideoItem = {
-              id: newVideoId,
-              title: title.trim() || (videoType === 'short' ? 'New Short' : 'New Video'),
-              description: description.trim() || 'Uploaded to mytube with Google Cloud Storage.',
-              channelName: user.name,
-              channelHandle: user.handle,
-              channelColor: 'from-pink-500 via-purple-500 to-cyan-500',
-              views: 1,
-              timestamp: 'Just now',
-              duration: videoType === 'short' ? '0:35' : '3:12',
-              videoUrl: previewUrl || backupCloudUrl,
-              backupVideoUrl: backupCloudUrl,
-              hasIndexedDbBlob: Boolean(selectedFile),
-              thumbnailUrl: '',
-              type: videoType,
-              likes: 1,
-              dislikes: 0,
-              isLiked: true,
-              comments: [],
-              tags: [tag, 'Creator', 'GoogleCloud'],
-              uploadedBy: user.id,
-              createdAt: Date.now(),
-              storageSizeMb: selectedFile ? +(selectedFile.size / (1024 * 1024)).toFixed(1) : 24.5,
-              cloudSyncStatus: 'synced',
-            };
+      const newVideoItem: VideoItem = {
+        id: newVideoId,
+        title: title.trim() || (videoType === 'short' ? 'New Short' : 'New Video'),
+        description: description.trim() || 'Uploaded to mytube with Google Cloud Storage.',
+        channelName: user.name,
+        channelHandle: user.handle,
+        channelColor: 'from-pink-500 via-purple-500 to-cyan-500',
+        views: 1,
+        timestamp: 'Just now',
+        duration: detectedDuration || (videoType === 'short' ? '0:15' : '0:15'),
+        videoUrl: previewUrl || backupCloudUrl,
+        backupVideoUrl: backupCloudUrl,
+        hasIndexedDbBlob: Boolean(selectedFile),
+        thumbnailUrl: '',
+        type: videoType,
+        likes: 1,
+        dislikes: 0,
+        isLiked: true,
+        comments: [],
+        tags: [tag, 'Creator', 'GoogleCloud'],
+        uploadedBy: user.id,
+        createdAt: Date.now(),
+        storageSizeMb: selectedFile ? +(selectedFile.size / (1024 * 1024)).toFixed(1) : 24.5,
+        cloudSyncStatus: 'synced',
+      };
 
-            onUploadSuccess(newVideoItem);
-          }, 600);
-          return 100;
-        }
-        return prev + 20;
-      });
-    }, 180);
+      onUploadSuccess(newVideoItem);
+    }, 350);
   };
 
   if (!user) {
@@ -230,7 +249,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             className="mt-5 inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold rounded-full bg-white dark:bg-neutral-800 text-pink-600 dark:text-pink-400 border border-pink-200 dark:border-pink-900 shadow-xs hover:bg-pink-50"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Sample HD {videoType === 'short' ? 'Short' : 'Video'} Use Karein
+            Use Sample HD {videoType === 'short' ? 'Short' : 'Video'}
           </button>
         </div>
       )}
@@ -340,6 +359,12 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   style={{ width: `${uploadProgress}%` }}
                 />
               </div>
+            </div>
+          )}
+
+          {uploadError && (
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs font-medium text-red-600 dark:text-red-300">
+              {uploadError}
             </div>
           )}
 

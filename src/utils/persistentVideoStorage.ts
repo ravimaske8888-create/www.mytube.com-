@@ -18,6 +18,7 @@ import { VideoItem, VideoType } from '../types';
 const DB_NAME = 'mytube_media_store_v1';
 const DB_VERSION = 1;
 const STORE_NAME = 'videos';
+const CACHE_VAULT_NAME = 'mytube_media_vault_v1';
 
 // Reliable permanent high-speed video streams (locally served, zero 403 errors, 100% uptime)
 export const PERMANENT_CLOUD_SAMPLES = {
@@ -40,8 +41,71 @@ export function getReliableCloudBackup(type: VideoType = 'video', seed = 0): str
   return list[index];
 }
 
-// In-memory cache for active object URLs created from IndexedDB Blobs
+// In-memory cache for active object URLs created from persistent Blobs
 const activeObjectUrls = new Map<string, string>();
+
+/**
+ * Ask the browser for Persistent Storage permission so IndexedDB & Cache API
+ * are protected from automatic eviction across days, months, and low-disk events.
+ */
+export async function ensurePersistentStorage(): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
+    return false;
+  }
+  try {
+    const alreadyPersisted = await navigator.storage.persisted();
+    if (alreadyPersisted) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
+
+function getVaultCacheKey(videoId: string): string {
+  return `/_mytube_media_vault/${encodeURIComponent(videoId)}`;
+}
+
+async function saveVideoToCacheVault(videoId: string, blob: Blob): Promise<boolean> {
+  if (typeof window === 'undefined' || !('caches' in window)) return false;
+  try {
+    const cache = await window.caches.open(CACHE_VAULT_NAME);
+    const response = new Response(blob, {
+      headers: {
+        'Content-Type': blob.type || 'video/mp4',
+        'X-Mytube-Video-Id': videoId,
+      },
+    });
+    await cache.put(getVaultCacheKey(videoId), response);
+    return true;
+  } catch (err) {
+    console.warn('CacheStorage mirror save error:', err);
+    return false;
+  }
+}
+
+async function getVideoFromCacheVault(videoId: string): Promise<Blob | null> {
+  if (typeof window === 'undefined' || !('caches' in window)) return null;
+  try {
+    const cache = await window.caches.open(CACHE_VAULT_NAME);
+    const match = await cache.match(getVaultCacheKey(videoId));
+    if (!match) return null;
+    const blob = await match.blob();
+    return blob.size > 0 ? blob : null;
+  } catch (err) {
+    console.warn('CacheStorage mirror read error:', err);
+    return null;
+  }
+}
+
+async function deleteVideoFromCacheVault(videoId: string): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    const cache = await window.caches.open(CACHE_VAULT_NAME);
+    await cache.delete(getVaultCacheKey(videoId));
+  } catch {
+    // ignore
+  }
+}
 
 /**
  * Open or create the IndexedDB database
@@ -77,10 +141,7 @@ function openDatabase(): Promise<IDBDatabase | null> {
   });
 }
 
-/**
- * Save video Blob to IndexedDB for permanent multi-day storage
- */
-export async function saveVideoToIndexedDB(videoId: string, blob: Blob): Promise<boolean> {
+async function putBlobInIndexedDB(videoId: string, blob: Blob): Promise<boolean> {
   const db = await openDatabase();
   if (!db) return false;
 
@@ -98,8 +159,13 @@ export async function saveVideoToIndexedDB(videoId: string, blob: Blob): Promise
       };
 
       const putReq = store.put(record);
-      putReq.onsuccess = () => resolve(true);
-      putReq.onerror = () => resolve(false);
+      let reqSucceeded = false;
+      putReq.onsuccess = () => {
+        reqSucceeded = true;
+      };
+      tx.oncomplete = () => resolve(reqSucceeded);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     } catch (err) {
       console.warn('Failed to store video blob in IndexedDB:', err);
       resolve(false);
@@ -108,37 +174,84 @@ export async function saveVideoToIndexedDB(videoId: string, blob: Blob): Promise
 }
 
 /**
- * Retrieve video Blob from IndexedDB
+ * Save video Blob to BOTH IndexedDB and CacheStorage vault for lifetime multi-day persistence.
+ * Also requests browser persistent storage permission so data is never auto-evicted.
  */
-export async function getVideoFromIndexedDB(videoId: string): Promise<Blob | null> {
-  const db = await openDatabase();
-  if (!db) return null;
+export async function saveVideoToIndexedDB(videoId: string, blob: Blob): Promise<boolean> {
+  await ensurePersistentStorage();
 
-  return new Promise((resolve) => {
+  const [idbOk, cacheOk] = await Promise.all([
+    putBlobInIndexedDB(videoId, blob),
+    saveVideoToCacheVault(videoId, blob),
+  ]);
+
+  if (typeof window !== 'undefined' && window.URL && (idbOk || cacheOk)) {
     try {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
-      const getReq = store.get(videoId);
-
-      getReq.onsuccess = () => {
-        const result = getReq.result;
-        if (result && result.blob instanceof Blob) {
-          resolve(result.blob);
-        } else {
-          resolve(null);
+      const freshUrl = window.URL.createObjectURL(blob);
+      const prevUrl = activeObjectUrls.get(videoId);
+      if (prevUrl && prevUrl !== freshUrl) {
+        try {
+          window.URL.revokeObjectURL(prevUrl);
+        } catch {
+          // ignore
         }
-      };
-
-      getReq.onerror = () => resolve(null);
-    } catch (err) {
-      console.warn('Failed to get video from IndexedDB:', err);
-      resolve(null);
+      }
+      activeObjectUrls.set(videoId, freshUrl);
+    } catch {
+      // ignore
     }
-  });
+  }
+
+  return idbOk || cacheOk;
 }
 
 /**
- * Permanently remove a deleted video's Blob and cached ObjectURL from IndexedDB
+ * Retrieve video Blob from IndexedDB, falling back to CacheStorage mirror
+ * (and automatically self-healing IndexedDB if recovered from CacheStorage).
+ */
+export async function getVideoFromIndexedDB(videoId: string): Promise<Blob | null> {
+  const db = await openDatabase();
+  if (db) {
+    const idbBlob = await new Promise<Blob | null>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const store = tx.objectStore(STORE_NAME);
+        const getReq = store.get(videoId);
+
+        getReq.onsuccess = () => {
+          const result = getReq.result;
+          if (result && result.blob instanceof Blob && result.blob.size > 0) {
+            resolve(result.blob);
+          } else {
+            resolve(null);
+          }
+        };
+
+        getReq.onerror = () => resolve(null);
+      } catch (err) {
+        console.warn('Failed to get video from IndexedDB:', err);
+        resolve(null);
+      }
+    });
+
+    if (idbBlob) {
+      return idbBlob;
+    }
+  }
+
+  // Self-heal from CacheStorage mirror if IndexedDB was unavailable or missing
+  const mirrorBlob = await getVideoFromCacheVault(videoId);
+  if (mirrorBlob) {
+    putBlobInIndexedDB(videoId, mirrorBlob).catch(() => {});
+    return mirrorBlob;
+  }
+
+  return null;
+}
+
+/**
+ * Permanently remove a deleted video's Blob and cached ObjectURL from BOTH stores.
+ * Called ONLY when the user explicitly deletes a video.
  */
 export async function deleteVideoFromIndexedDB(videoId: string): Promise<void> {
   const cachedUrl = activeObjectUrls.get(videoId);
@@ -150,6 +263,8 @@ export async function deleteVideoFromIndexedDB(videoId: string): Promise<void> {
     }
     activeObjectUrls.delete(videoId);
   }
+
+  await deleteVideoFromCacheVault(videoId);
 
   const db = await openDatabase();
   if (!db) return;
@@ -175,6 +290,23 @@ export function isEphemeralBlobUrl(url?: string): boolean {
 }
 
 /**
+ * Compare two URLs after resolving relative paths against window.location.origin
+ */
+export function isSameResolvedUrl(currentSrc?: string, candidateUrl?: string): boolean {
+  if (!currentSrc || !candidateUrl) return false;
+  if (currentSrc === candidateUrl) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    return (
+      new URL(currentSrc, window.location.origin).href ===
+      new URL(candidateUrl, window.location.origin).href
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Test if an existing blob: URL is still valid and not expired/revoked
  */
 export async function testBlobUrlAlive(url: string): Promise<boolean> {
@@ -188,34 +320,42 @@ export async function testBlobUrlAlive(url: string): Promise<boolean> {
 }
 
 /**
- * Resolve a permanent, guaranteed-playable URL for any video item
+ * Resolve a permanent, guaranteed-playable URL for any video item.
  * Handles:
- * 1. Immediate migration away from any forbidden 403 remote URLs (like old commondatastorage)
- * 2. Persistent IndexedDB Blobs (regenerates fresh object URL on day 2, 3, etc.)
- * 3. Existing active object URLs
+ * 1. Persistent IndexedDB + CacheStorage Blobs (regenerates fresh object URL on day 2, 3, or after tab sleep)
+ * 2. Existing active object URLs
+ * 3. Immediate migration away from any forbidden 403 remote URLs
  * 4. Permanent local backup MP4 URLs
  */
-export async function resolveVideoPlaybackUrl(video: VideoItem): Promise<string> {
-  // If videoUrl has the broken 403 commondatastorage link, migrate immediately to local video
-  if (video.videoUrl && video.videoUrl.includes('commondatastorage.googleapis.com')) {
-    return getReliableCloudBackup(video.type, video.createdAt || Date.now());
+export async function resolveVideoPlaybackUrl(
+  video: VideoItem,
+  options?: { forceRefresh?: boolean }
+): Promise<string> {
+  const isUserUpload = Boolean(video.hasIndexedDbBlob || video.id.startsWith('user_vid_'));
+  const forceRefresh = Boolean(options?.forceRefresh);
+
+  if (forceRefresh) {
+    const stale = activeObjectUrls.get(video.id);
+    if (stale && typeof window !== 'undefined' && window.URL) {
+      try {
+        window.URL.revokeObjectURL(stale);
+      } catch {
+        // ignore
+      }
+    }
+    activeObjectUrls.delete(video.id);
   }
 
-  // If it's a standard HTTP/HTTPS/relative URL, it's already permanent
-  if (video.videoUrl && !isEphemeralBlobUrl(video.videoUrl)) {
-    return video.videoUrl;
-  }
-
-  // Check if we already have an active object URL created for this video in memory
-  if (activeObjectUrls.has(video.id)) {
+  // 1. Check if we already have an active object URL created for this video in memory
+  if (!forceRefresh && activeObjectUrls.has(video.id)) {
     const cachedUrl = activeObjectUrls.get(video.id)!;
     const isAlive = await testBlobUrlAlive(cachedUrl);
     if (isAlive) return cachedUrl;
     activeObjectUrls.delete(video.id);
   }
 
-  // Check if the current videoUrl blob is still alive
-  if (video.videoUrl && isEphemeralBlobUrl(video.videoUrl)) {
+  // 2. Check if the current videoUrl blob is still alive
+  if (!forceRefresh && video.videoUrl && isEphemeralBlobUrl(video.videoUrl)) {
     const isAlive = await testBlobUrlAlive(video.videoUrl);
     if (isAlive) {
       activeObjectUrls.set(video.id, video.videoUrl);
@@ -223,19 +363,32 @@ export async function resolveVideoPlaybackUrl(video: VideoItem): Promise<string>
     }
   }
 
-  // Retrieve persistent Blob from IndexedDB
-  try {
-    const savedBlob = await getVideoFromIndexedDB(video.id);
-    if (savedBlob && typeof window !== 'undefined' && window.URL) {
-      const freshUrl = window.URL.createObjectURL(savedBlob);
-      activeObjectUrls.set(video.id, freshUrl);
-      return freshUrl;
+  // 3. For user uploads (or broken/stale blob URLs), check IndexedDB + CacheStorage vault first
+  //    so real uploaded files ALWAYS override placeholder URLs on the user's device
+  if (isUserUpload || isEphemeralBlobUrl(video.videoUrl)) {
+    try {
+      const savedBlob = await getVideoFromIndexedDB(video.id);
+      if (savedBlob && typeof window !== 'undefined' && window.URL) {
+        const freshUrl = window.URL.createObjectURL(savedBlob);
+        activeObjectUrls.set(video.id, freshUrl);
+        return freshUrl;
+      }
+    } catch (err) {
+      console.warn('Error reading from persistent video vault:', err);
     }
-  } catch (err) {
-    console.warn('Error reading from IndexedDB:', err);
   }
 
-  // Fallback to permanent backup video URL so it NEVER shows a black screen
+  // 4. If videoUrl has the broken 403 commondatastorage link, migrate immediately to local video
+  if (video.videoUrl && video.videoUrl.includes('commondatastorage.googleapis.com')) {
+    return getReliableCloudBackup(video.type, video.createdAt || Date.now());
+  }
+
+  // 5. If it's a standard HTTP/HTTPS/relative URL, it's already permanent
+  if (video.videoUrl && !isEphemeralBlobUrl(video.videoUrl)) {
+    return video.videoUrl;
+  }
+
+  // 6. Fallback to permanent backup video URL so it NEVER shows a black screen
   if (video.backupVideoUrl && !video.backupVideoUrl.includes('commondatastorage.googleapis.com')) {
     return video.backupVideoUrl;
   }
@@ -245,13 +398,15 @@ export async function resolveVideoPlaybackUrl(video: VideoItem): Promise<string>
 
 /**
  * Rehydrate an entire list of videos on app startup:
- * Converts any dead blob: URLs or broken remote 403 URLs into active permanent URLs.
+ * Converts any dead blob: URLs, broken remote 403 URLs, or user uploads with persistent Blobs
+ * into active playable URLs.
  */
 export async function rehydrateVideoList(videos: VideoItem[]): Promise<VideoItem[]> {
   const updated: VideoItem[] = [];
 
   for (const video of videos) {
     const needsMigration =
+      Boolean(video.hasIndexedDbBlob || video.id.startsWith('user_vid_')) ||
       isEphemeralBlobUrl(video.videoUrl) ||
       (video.videoUrl && video.videoUrl.includes('commondatastorage.googleapis.com')) ||
       (video.backupVideoUrl && video.backupVideoUrl.includes('commondatastorage.googleapis.com'));

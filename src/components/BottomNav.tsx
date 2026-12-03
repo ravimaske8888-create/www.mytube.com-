@@ -20,7 +20,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 }) => {
   return (
     <nav
-      className="fixed bottom-0 left-0 right-0 z-40 bg-[#0f0f11] text-gray-400 border-t border-neutral-900 px-1 py-1.5 safe-bottom"
+      className="fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-[#0f0f11] text-gray-600 dark:text-gray-400 border-t border-gray-200 dark:border-neutral-900 px-1 py-1.5 safe-bottom transition-colors"
       aria-label="Bottom Navigation"
     >
       <div className="max-w-lg mx-auto grid grid-cols-7 items-center">
@@ -29,7 +29,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           key="home"
           onClick={() => onSelectTab('home')}
           className={`flex flex-col items-center justify-center py-1 px-0.5 transition-all group ${
-            currentTab === 'home' ? 'text-white' : 'text-gray-400 hover:text-gray-200'
+            currentTab === 'home'
+              ? 'text-gray-900 dark:text-white'
+              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
           }`}
           aria-label={language === 'hi' ? 'होम' : 'Home'}
           aria-current={currentTab === 'home' ? 'page' : undefined}
@@ -47,7 +49,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           </div>
           <span
             className={`text-[10px] tracking-tight mt-1 font-medium transition-colors truncate max-w-full ${
-              currentTab === 'home' ? 'text-white font-semibold' : 'text-gray-400'
+              currentTab === 'home'
+                ? 'text-gray-900 dark:text-white font-semibold'
+                : 'text-gray-500 dark:text-gray-400'
             }`}
           >
             {language === 'hi' ? 'होम' : 'Home'}
@@ -59,7 +63,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           key="shorts"
           onClick={() => onSelectTab('shorts')}
           className={`flex flex-col items-center justify-center py-1 px-0.5 transition-all group ${
-            currentTab === 'shorts' ? 'text-white' : 'text-gray-400 hover:text-gray-200'
+            currentTab === 'shorts'
+              ? 'text-gray-900 dark:text-white'
+              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
           }`}
           aria-label="Shorts"
           aria-current={currentTab === 'shorts' ? 'page' : undefined}
@@ -77,7 +83,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           </div>
           <span
             className={`text-[10px] tracking-tight mt-1 font-medium transition-colors truncate max-w-full ${
-              currentTab === 'shorts' ? 'text-white font-semibold' : 'text-gray-400'
+              currentTab === 'shorts'
+                ? 'text-gray-900 dark:text-white font-semibold'
+                : 'text-gray-500 dark:text-gray-400'
             }`}
           >
             Shorts
@@ -89,7 +97,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           key="following"
           onClick={() => onSelectTab('following')}
           className={`flex flex-col items-center justify-center py-1 px-0.5 transition-all group ${
-            currentTab === 'following' ? 'text-white' : 'text-gray-400 hover:text-gray-200'
+            currentTab === 'following'
+              ? 'text-gray-900 dark:text-white'
+              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
           }`}
           aria-label={language === 'hi' ? 'फॉलोइंग' : 'Following'}
           aria-current={currentTab === 'following' ? 'page' : undefined}
@@ -107,7 +117,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           </div>
           <span
             className={`text-[10px] tracking-tight mt-1 font-medium transition-colors truncate max-w-full ${
-              currentTab === 'following' ? 'text-white font-semibold' : 'text-gray-400'
+              currentTab === 'following'
+                ? 'text-gray-900 dark:text-white font-semibold'
+                : 'text-gray-500 dark:text-gray-400'
             }`}
           >
             {language === 'hi' ? 'फॉलोइंग' : 'Following'}
@@ -119,7 +131,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           key="upload"
           onClick={() => onSelectTab('upload')}
           className={`flex flex-col items-center justify-center py-1 px-0.5 transition-all group ${
-            currentTab === 'upload' ? 'text-white' : 'text-gray-400 hover:text-gray-200'
+            currentTab === 'upload'
+              ? 'text-gray-900 dark:text-white'
+              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
           }`}
           aria-label={language === 'hi' ? 'अपलोड' : 'Upload'}
           aria-current={currentTab === 'upload' ? 'page' : undefined}
@@ -129,19 +143,21 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               currentTab === 'upload' ? 'scale-110' : 'group-hover:scale-105'
             }`}
           >
-            <div className="w-8 h-8 rounded-full flex items-center justify-center border-2 border-dashed border-pink-500/80 bg-pink-500/10 group-hover:bg-pink-500/20 group-hover:border-pink-400 transition-colors">
+            <div className="w-8 h-8 rounded-full flex items-center justify-center border-2 border-dashed border-pink-500/80 bg-pink-50 dark:bg-pink-500/10 group-hover:bg-pink-100 dark:group-hover:bg-pink-500/20 group-hover:border-pink-600 dark:group-hover:border-pink-400 transition-colors">
               <PlusCircle
                 className={`w-5 h-5 ${
                   currentTab === 'upload'
-                    ? 'text-pink-400 stroke-[2.4]'
-                    : 'text-pink-500 stroke-[2.2]'
+                    ? 'text-pink-600 dark:text-pink-400 stroke-[2.4]'
+                    : 'text-pink-600 dark:text-pink-500 stroke-[2.2]'
                 }`}
               />
             </div>
           </div>
           <span
             className={`text-[10px] tracking-tight mt-0.5 font-bold transition-colors truncate max-w-full ${
-              currentTab === 'upload' ? 'text-pink-400' : 'text-pink-500/90'
+              currentTab === 'upload'
+                ? 'text-pink-600 dark:text-pink-400'
+                : 'text-pink-600/90 dark:text-pink-500/90'
             }`}
           >
             {language === 'hi' ? 'अपलोड' : 'Upload'}
@@ -153,7 +169,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           key="library"
           onClick={() => onSelectTab('library')}
           className={`flex flex-col items-center justify-center py-1 px-0.5 transition-all group ${
-            currentTab === 'library' ? 'text-white' : 'text-gray-400 hover:text-gray-200'
+            currentTab === 'library'
+              ? 'text-gray-900 dark:text-white'
+              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
           }`}
           aria-label={language === 'hi' ? 'लाइब्रेरी' : 'Library'}
           aria-current={currentTab === 'library' ? 'page' : undefined}
@@ -171,7 +189,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           </div>
           <span
             className={`text-[10px] tracking-tight mt-1 font-medium transition-colors truncate max-w-full ${
-              currentTab === 'library' ? 'text-white font-semibold' : 'text-gray-400'
+              currentTab === 'library'
+                ? 'text-gray-900 dark:text-white font-semibold'
+                : 'text-gray-500 dark:text-gray-400'
             }`}
           >
             {language === 'hi' ? 'लाइब्रेरी' : 'Library'}
@@ -183,7 +203,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           key="settings"
           onClick={() => onSelectTab('settings')}
           className={`flex flex-col items-center justify-center py-1 px-0.5 transition-all group ${
-            currentTab === 'settings' ? 'text-white' : 'text-gray-400 hover:text-gray-200'
+            currentTab === 'settings'
+              ? 'text-gray-900 dark:text-white'
+              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
           }`}
           aria-label={language === 'hi' ? 'सेटिंग्स' : 'Settings'}
           aria-current={currentTab === 'settings' ? 'page' : undefined}
@@ -201,7 +223,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           </div>
           <span
             className={`text-[10px] tracking-tight mt-1 font-medium transition-colors truncate max-w-full ${
-              currentTab === 'settings' ? 'text-white font-semibold' : 'text-gray-400'
+              currentTab === 'settings'
+                ? 'text-gray-900 dark:text-white font-semibold'
+                : 'text-gray-500 dark:text-gray-400'
             }`}
           >
             {language === 'hi' ? 'सेटिंग्स' : 'Settings'}
@@ -213,7 +237,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           key="account"
           onClick={() => onSelectTab('account')}
           className={`flex flex-col items-center justify-center py-1 px-0.5 transition-all group ${
-            currentTab === 'account' ? 'text-white' : 'text-gray-400 hover:text-gray-200'
+            currentTab === 'account'
+              ? 'text-gray-900 dark:text-white'
+              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
           }`}
           aria-label={user && user.isGoogleUser ? 'User Account' : 'Login'}
           aria-current={currentTab === 'account' ? 'page' : undefined}
@@ -230,7 +256,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                   alt={user.name}
                   className={`w-5 h-5 rounded-full object-cover border ${
                     currentTab === 'account'
-                      ? 'border-pink-400 ring-2 ring-pink-500/50'
+                      ? 'border-pink-500 dark:border-pink-400 ring-2 ring-pink-500/40 dark:ring-pink-500/50'
                       : 'border-pink-500/70'
                   }`}
                 />
@@ -243,8 +269,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               <LogIn
                 className={`w-5 h-5 ${
                   currentTab === 'account'
-                    ? 'text-pink-400 stroke-[2.4]'
-                    : 'text-pink-500 stroke-[2.0]'
+                    ? 'text-pink-600 dark:text-pink-400 stroke-[2.4]'
+                    : 'text-pink-600 dark:text-pink-500 stroke-[2.0]'
                 }`}
               />
             )}
@@ -252,8 +278,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           <span
             className={`text-[10px] tracking-tight mt-1 font-medium transition-colors truncate max-w-full ${
               currentTab === 'account'
-                ? 'text-white font-semibold'
-                : 'text-pink-400/90 font-medium'
+                ? 'text-gray-900 dark:text-white font-semibold'
+                : 'text-pink-600/90 dark:text-pink-400/90 font-medium'
             }`}
           >
             {user && user.isGoogleUser
